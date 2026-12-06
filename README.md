@@ -1,0 +1,148 @@
+# ☕ Kaffee & Code – Discord-Aktivität
+
+Ein kleines Windows-Programm, das deine eigene **Discord-Aktivität** (Rich Presence) auf deinem Profil anzeigt,
+zum Beispiel „Spielt **Kaffee & Code** · Am Coden · seit 14:02“.
+
+Es ist **kein Bot** und braucht **keinen Token**. Das Programm spricht nur mit der Discord-App auf deinem PC,
+das ist von Discord ausdrücklich erlaubt.
+
+---
+
+## Voraussetzungen
+
+- Windows 10 oder 11
+- [Python 3.11+](https://www.python.org/downloads/) (getestet wird mit Python 3.14)
+- Die **Discord-Desktop-App** muss laufen (Browser-Discord funktioniert nicht)
+- In Discord: *Einstellungen → Aktivitätsprivatsphäre → „Aktivitätsstatus teilen“* ist eingeschaltet
+
+## Einrichtung (einmalig)
+
+1. Öffne das [Discord Developer Portal](https://discord.com/developers/applications) und klicke **New Application**.
+2. Gib ihr den Namen, der auf deinem Profil stehen soll (z. B. `Kaffee & Code`). Der Name erscheint als „Spielt **…**“.
+3. Kopiere unter **General Information** die **Application ID**.
+4. *Optional:* Lade unter **Rich Presence → Art Assets** Bilder hoch. Du kannst stattdessen auch direkt
+   Bild-URLs (`https://…`) verwenden.
+
+## Starten
+
+Doppelklick auf **`start.bat`**.
+
+Beim ersten Start werden die nötigen Pakete automatisch installiert. Danach öffnet sich das Fenster:
+
+1. Oben erscheint ein **Einrichtungs-Hinweis**: Application ID dort einfügen. Der Hinweis verschwindet danach von selbst.
+2. Links einen Status markieren und rechts im Tab **✎ Status** Text, Bilder und Buttons eintragen.
+3. Unten **▶ Starten** klicken. Fertig.
+
+Ab dem zweiten Start verbindet sich das Programm **von selbst** mit Discord, ohne Klick auf *Starten*.
+
+**Noch schneller:**
+- **Doppelklick** auf einen Status in der Liste: Er wird sofort auf Discord angezeigt.
+- **Rechtsklick aufs Tray-Symbol → Status anzeigen**: Status wechseln, ohne das Fenster zu öffnen.
+- *Einstellungen → Verknüpfung auf dem Desktop erstellen*: Danach reicht ein Doppelklick auf dem Desktop.
+
+Änderungen werden **automatisch gespeichert** (abschaltbar unter *Einstellungen*).
+Fährst du mit der Maus über einen Button, erscheint eine kurze Erklärung. **? Hilfe** oben rechts öffnet diese Anleitung.
+
+### Aufbau des Fensters
+
+| Bereich | Inhalt |
+|---|---|
+| **Links** | Profil wählen und die Status dieses Profils (▶ = wird gerade angezeigt, 📌 = angeheftet) |
+| **Tab ✎ Status** | Den markierten Status bearbeiten: Text · Bilder · Buttons |
+| **Tab Anzeige** | Application ID, Aktivitätsart, Wechselzeit, Reihenfolge, Timer, mit Erklärungen |
+| **Tab Automatik** | AFK, Programm-Erkennung, Zeitplan |
+| **Tab Einstellungen** | Automatisch speichern, Infobereich, Autostart, Import/Export |
+| **Rechts** | Live-Vorschau, wie andere dein Profil sehen |
+| **Unten** | Status-Punkt (grün = läuft) und die Buttons Anheften · Nächster · Speichern · Starten |
+
+---
+
+## Funktionen
+
+| Bereich | Was es kann |
+|---|---|
+| **Status** | Obere und untere Zeile, großes und kleines Bild mit Hover-Text, bis zu 2 Buttons mit Links |
+| **Aktivitätsart** | Spielt · Hört · Schaut · Tritt an in |
+| **Timer** | Kein Timer · seit Programmstart · seit Statuswechsel · Countdown bis zum nächsten Wechsel |
+| **Wechsel** | Mehrere Status der Reihe nach oder zufällig, Intervall frei wählbar (mind. 15 Sekunden) |
+| **Profile** | Mehrere Status-Sets, z. B. „Arbeit“, „Freizeit“, „Zocken“ |
+| **Zeitplan** | Profil automatisch nach Wochentag und Uhrzeit (auch über Mitternacht, z. B. 22:00–02:00) |
+| **Programm-Erkennung** | Profil automatisch, wenn ein Programm läuft, z. B. `Code.exe` → „Coden“ |
+| **AFK** | Nach X Minuten ohne Maus/Tastatur: Aktivität ausblenden oder ein AFK-Profil zeigen |
+| **Anheften / Nächster** | Einen Status festhalten oder sofort zum nächsten springen |
+| **Platzhalter** | `{uhrzeit}` `{datum}` `{wochentag}` in jedem Text |
+| **Vorlagen** | 9 fertige Status zum Anklicken |
+| **Import / Export** | Profile als `.json` sichern oder mit Freunden teilen |
+| **Live-Vorschau** | Zeigt ungefähr, wie andere dein Profil sehen, inkl. App-Name und Bild |
+| **Infobereich** | Läuft nach dem Schließen unten rechts weiter (Rechtsklick aufs Symbol für Optionen) |
+| **Autostart** | Startet mit Windows, minimiert, und verbindet sich automatisch |
+| **Design** | Durchgehend dunkel, inkl. Titelleiste und Dialogen; überall scrollbar |
+
+### Welcher Status wird gezeigt?
+
+Wenn mehrere Regeln gleichzeitig passen, gilt diese Reihenfolge:
+
+```
+📌 Angeheftet  ›  AFK  ›  Programm-Erkennung  ›  Zeitplan  ›  im Fenster ausgewähltes Profil
+```
+
+Das Programm prüft alle 5 Sekunden, ob sich etwas geändert hat.
+
+### Tastenkürzel
+
+| Kürzel | Aktion |
+|---|---|
+| `Strg + S` | Speichern |
+| `Strg + N` | Neuer Status |
+
+Ein **●** im Fenstertitel bedeutet: Es gibt ungespeicherte Änderungen. Discord übernimmt Änderungen erst nach dem Speichern.
+
+---
+
+## Dateien
+
+| Datei | Zweck |
+|---|---|
+| `start.bat` | Startet das Programm, installiert fehlende Pakete und prüft den Code vorab |
+| `rpc.py` | Das Programm selbst |
+| `config.json` | Deine Einstellungen (wird vom Programm geschrieben, Bearbeiten von Hand ist nicht nötig) |
+| `requirements.txt` | Benötigte Pakete: `pypresence`, `psutil`, `pystray`, `Pillow` |
+| `fehler.log` | Entsteht nur bei Fehlern, mit Uhrzeit und Ort des Fehlers |
+
+---
+
+## Hilfe bei Problemen
+
+**„Python wurde nicht gefunden“**
+Python von python.org installieren und beim Setup den Haken bei *„Add python.exe to PATH“* setzen.
+
+**Auf dem Profil steht ein falscher Name (z. B. ein alter App-Name)**
+Der angezeigte Name ist der Name der Application im Developer Portal. Dort umbenennen und speichern.
+Danach Discord **komplett** beenden (Rechtsklick aufs Discord-Symbol unten rechts → *Discord beenden*) und neu starten.
+
+**Es wird keine Aktivität angezeigt**
+- Läuft die Discord-**Desktop**-App?
+- Ist „Aktivitätsstatus teilen“ in Discord eingeschaltet?
+- Steht unten im Programm ein grüner Punkt? Gelb heißt „verbindet / Warnung“, rot heißt „Fehler“.
+
+**Das Bild erscheint nicht**
+Die URL muss öffentlich erreichbar sein und direkt auf ein Bild zeigen. Teste sie im Browser.
+In der Vorschau können nur PNG und GIF angezeigt werden; Discord selbst kann auch JPG.
+
+**Meine Buttons sind nicht zu sehen**
+Das ist normal: Discord zeigt dir deine eigenen Buttons nicht an. Andere sehen sie.
+
+**Das Programm schließt sich sofort oder stürzt ab**
+Schau in `fehler.log`. Für die vollständige Meldung kannst du das Programm auch mit sichtbarer Konsole starten:
+
+```
+"%LOCALAPPDATA%\Programs\Python\Python314\python.exe" rpc.py
+```
+
+---
+
+## Hinweise
+
+- Discord erlaubt höchstens **ein Update alle 15 Sekunden**. Kürzere Wechsel sind nicht möglich.
+- Textfelder brauchen 2 bis 128 Zeichen, Button-Texte höchstens 32 Zeichen.
+- Verwende fremde Logos oder Markennamen nur, wenn du sie nutzen darfst.

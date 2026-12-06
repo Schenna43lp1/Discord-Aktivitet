@@ -1,0 +1,4 @@
+pypresence>=4.3.0
+psutil
+pystray
+Pillow
