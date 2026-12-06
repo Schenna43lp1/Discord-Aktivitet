@@ -10,7 +10,7 @@ das ist von Discord ausdrücklich erlaubt.
 
 ## Voraussetzungen
 
-- Windows 10 oder 11
+- Windows 10 oder 11 **oder** Linux mit Desktop (siehe [Linux](#linux))
 - [Python 3.11+](https://www.python.org/downloads/) (getestet wird mit Python 3.14)
 - Die **Discord-Desktop-App** muss laufen (Browser-Discord funktioniert nicht)
 - In Discord: *Einstellungen → Aktivitätsprivatsphäre → „Aktivitätsstatus teilen“* ist eingeschaltet
@@ -54,6 +54,27 @@ Fährst du mit der Maus über einen Button, erscheint eine kurze Erklärung. **?
 | **Tab Einstellungen** | Automatisch speichern, Infobereich, Autostart, Import/Export |
 | **Rechts** | Live-Vorschau, wie andere dein Profil sehen |
 | **Unten** | Status-Punkt (grün = läuft) und die Buttons Anheften · Nächster · Speichern · Starten |
+
+### Linux
+
+```bash
+chmod +x start.sh     # nur beim ersten Mal
+./start.sh
+```
+
+`start.sh` prüft Python und Tkinter, legt beim ersten Start eine eigene Umgebung in `.venv` an und installiert dort die Pakete.
+Fehlt etwas, nennt es den passenden Installationsbefehl für Debian/Ubuntu, Fedora und Arch.
+
+Unterschiede zu Windows:
+
+| Funktion | Linux |
+|---|---|
+| Desktop-Verknüpfung | Legt einen Starter im **Anwendungsmenü** und auf dem Desktop an |
+| Mit Windows starten | Heißt hier: Autostart über `~/.config/autostart` |
+| AFK-Erkennung | Braucht `xprintidle` (`sudo apt install xprintidle`), funktioniert nur unter **X11**, nicht unter Wayland |
+| Programm-Erkennung | Programmnamen ohne `.exe`, z. B. `code`, `spotify`, `steam` |
+| Infobereich-Symbol | Braucht eine Taskleiste mit Tray-Unterstützung (bei GNOME z. B. die Erweiterung „AppIndicator“) |
+| Discord als Flatpak/Snap | Kann die Verbindung verhindern, weil Discord dann abgeschottet läuft. Die normale `.deb`/`.rpm`/AUR-Version funktioniert am zuverlässigsten |
 
 ---
 
@@ -103,7 +124,8 @@ Ein **●** im Fenstertitel bedeutet: Es gibt ungespeicherte Änderungen. Discor
 
 | Datei | Zweck |
 |---|---|
-| `start.bat` | Startet das Programm, installiert fehlende Pakete und prüft den Code vorab |
+| `start.bat` | **Windows:** Startet das Programm, installiert fehlende Pakete und prüft den Code vorab |
+| `start.sh` | **Linux:** dasselbe, mit eigener Python-Umgebung in `.venv` |
 | `rpc.py` | Das Programm selbst |
 | `config.json` | Deine Einstellungen (wird vom Programm geschrieben, Bearbeiten von Hand ist nicht nötig) |
 | `requirements.txt` | Benötigte Pakete: `pypresence`, `psutil`, `pystray`, `Pillow` |

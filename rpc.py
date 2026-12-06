@@ -52,8 +52,14 @@ def psutil_installed() -> bool:
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "config.json"
 ERROR_LOG = APP_DIR / "fehler.log"
-STARTUP_FILE = (Path(os.environ.get("APPDATA", str(APP_DIR)))
-                / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "KaffeeCode-Presence.cmd")
+IS_WINDOWS = sys.platform == "win32"
+if IS_WINDOWS:
+    STARTUP_FILE = (Path(os.environ.get("APPDATA", str(APP_DIR)))
+                    / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "KaffeeCode-Presence.cmd")
+else:   # Linux: Autostart-Eintrag nach freedesktop-Standard (GNOME, KDE, XFCE, …)
+    STARTUP_FILE = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+                    / "autostart" / "kaffee-code.desktop")
+START_SCRIPT = "start.bat" if IS_WINDOWS else "start.sh"
 MIN_INTERVAL = 15          # Discord erlaubt höchstens ein Update alle 15 Sekunden
 MAX_INTERVAL = 24 * 3600
 CONTEXT_CHECK = 5          # alle 5 s prüfen: AFK, Programme, Zeitplan
@@ -170,7 +176,18 @@ class _LastInput(ctypes.Structure):
 
 
 def idle_seconds() -> float:
-    """Sekunden seit der letzten Maus- oder Tastatureingabe (nur Windows)."""
+    """Sekunden seit der letzten Maus- oder Tastatureingabe.
+    Windows: eingebaut. Linux: braucht das kleine Programm „xprintidle“ (nur X11, nicht Wayland)."""
+    if not IS_WINDOWS:
+        import shutil
+        import subprocess
+        if not shutil.which("xprintidle"):
+            return 0.0
+        try:
+            out = subprocess.run(["xprintidle"], capture_output=True, text=True, timeout=2).stdout
+            return int(out.strip()) / 1000
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return 0.0
     try:
         info = _LastInput()
         info.cbSize = ctypes.sizeof(info)
@@ -337,16 +354,31 @@ def build_activity(status: dict, cfg: dict, timestamps: dict | None) -> dict:
 
 # ---------------------------------------------------------------- Autostart
 
+def gui_python() -> Path:
+    """Python ohne Konsolenfenster (Windows: pythonw.exe), sonst das laufende Python."""
+    exe = Path(sys.executable)
+    pyw = exe.with_name("pythonw.exe")
+    return pyw if IS_WINDOWS and pyw.exists() else exe
+
+
+def desktop_entry(extra_args: str = "") -> str:
+    """Linux-Starter (.desktop-Datei) für Autostart und Anwendungsmenü."""
+    return ("[Desktop Entry]\nType=Application\nName=Kaffee & Code\nComment=Discord-Aktivität\n"
+            f'Exec="{gui_python()}" "{Path(__file__).resolve()}"{extra_args}\n'
+            f"Path={APP_DIR}\nIcon=applications-games\nTerminal=false\nCategories=Utility;\n")
+
+
 def set_autostart(enabled: bool) -> None:
-    if enabled:
-        exe = Path(sys.executable)
-        pyw = exe.with_name("pythonw.exe")
-        exe = pyw if pyw.exists() else exe
-        STARTUP_FILE.parent.mkdir(parents=True, exist_ok=True)
-        STARTUP_FILE.write_text(
-            f'@echo off\r\nstart "" "{exe}" "{Path(__file__).resolve()}" --autostart\r\n', encoding="utf-8")
-    else:
+    if not enabled:
         STARTUP_FILE.unlink(missing_ok=True)
+        return
+    STARTUP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if IS_WINDOWS:
+        STARTUP_FILE.write_text(
+            f'@echo off\r\nstart "" "{gui_python()}" "{Path(__file__).resolve()}" --autostart\r\n',
+            encoding="utf-8")
+    else:
+        STARTUP_FILE.write_text(desktop_entry(" --autostart"), encoding="utf-8")
 
 
 # ---------------------------------------------------------------- Discord-Verbindung
@@ -784,6 +816,12 @@ class App(tk.Tk):
         self.after(50, self._setup_tray)      # Tray-Icon erst nach dem Anzeigen des Fensters laden
 
         self.bind_all("<MouseWheel>", self._on_mousewheel)
+        if not IS_WINDOWS:   # Linux/X11 meldet das Mausrad als Taste 4 (hoch) und 5 (runter)
+            def wheel(event, delta):
+                event.delta = delta
+                self._on_mousewheel(event)
+            self.bind_all("<Button-4>", lambda e: wheel(e, 120))
+            self.bind_all("<Button-5>", lambda e: wheel(e, -120))
         self.bind_all("<Control-s>", lambda _e: self.save())
         self.bind_all("<Control-n>", lambda _e: self.add_status())
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -900,13 +938,17 @@ class App(tk.Tk):
 
     def open_help(self) -> None:
         readme = APP_DIR / "README.md"
-        try:
-            os.startfile(readme)        # öffnet mit dem Standardprogramm für .md
-        except OSError:
+        for target in (readme, APP_DIR):        # notfalls den Ordner zeigen
             try:
-                os.startfile(APP_DIR)   # notfalls den Ordner zeigen
-            except OSError:
-                messagebox.showinfo("Hilfe", f"Die Anleitung liegt hier:\n{readme}")
+                if IS_WINDOWS:
+                    os.startfile(target)        # Standardprogramm für .md
+                else:
+                    import subprocess
+                    subprocess.Popen(["xdg-open", str(target)])
+                return
+            except Exception:
+                continue
+        messagebox.showinfo("Hilfe", f"Die Anleitung liegt hier:\n{readme}")
 
     @staticmethod
     def _tab(nb, title: str) -> ttk.Frame:
@@ -1137,8 +1179,8 @@ class App(tk.Tk):
         foot = ttk.Frame(apps)
         foot.grid(row=2, column=0, sticky="ew", pady=(8, 0))
         foot.columnconfigure(0, weight=1)
-        hint = ("Pfeil anklicken = laufende Programme, z. B. Code.exe" if psutil_installed()
-                else "⚠ psutil fehlt – über start.bat starten, dann wird es installiert.")
+        hint = (f"Pfeil anklicken = laufende Programme, z. B. {'Code.exe' if IS_WINDOWS else 'code'}"
+                if psutil_installed() else f"⚠ psutil fehlt – über {START_SCRIPT} starten, dann wird es installiert.")
         ttk.Label(foot, text=hint, style="Hint.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Button(foot, text="Markierte entfernen", style="Small.TButton",
                    command=self.remove_app_rule).grid(row=0, column=1)
@@ -1214,7 +1256,7 @@ class App(tk.Tk):
         cb.pack(anchor="w")
         if not self._tray_available():
             cb.state(["disabled"])
-            ttk.Label(b, text="⚠ pystray/Pillow fehlen – über start.bat starten, dann werden sie installiert.",
+            ttk.Label(b, text=f"⚠ pystray/Pillow fehlen – über {START_SCRIPT} starten, dann werden sie installiert.",
                       style="Hint.TLabel").pack(anchor="w", padx=(26, 0))
         ttk.Checkbutton(b, text="Mit Windows starten", variable=self.var_autostart,
                         command=self._toggle_autostart).pack(anchor="w", pady=(6, 0))
@@ -1658,7 +1700,7 @@ class App(tk.Tk):
                 name = proc.info.get("name")
             except Exception:
                 continue
-            if name and name.lower().endswith(".exe"):
+            if name and (name.lower().endswith(".exe") or not IS_WINDOWS):
                 names.add(name)
         return sorted(names, key=str.lower)
 
@@ -1680,9 +1722,10 @@ class App(tk.Tk):
     def add_app_rule(self) -> None:
         proc = self.var_rule_proc.get().strip()
         if not proc:
-            messagebox.showinfo("Programm-Erkennung", "Wähle oder tippe einen Programmnamen, z. B. Code.exe")
+            messagebox.showinfo("Programm-Erkennung", "Wähle oder tippe einen Programmnamen, z. B. "
+                                + ("Code.exe" if IS_WINDOWS else "code"))
             return
-        if not proc.lower().endswith(".exe"):
+        if IS_WINDOWS and not proc.lower().endswith(".exe"):
             proc += ".exe"
         self.cfg["app_rules"].append({"process": proc, "profile": self.var_rule_profile.get()})
         self.var_rule_proc.set("")
@@ -1921,7 +1964,7 @@ class App(tk.Tk):
         try:
             import pypresence  # noqa: F401
         except ImportError:
-            messagebox.showerror("Fehlt", "pypresence ist nicht installiert.\nStarte das Programm über start.bat.")
+            messagebox.showerror("Fehlt", f"pypresence ist nicht installiert.\nStarte das Programm über {START_SCRIPT}.")
             return
         self.worker = PresenceWorker(self._get_saved, self.messages, self.pinned)
         self.worker.start()
@@ -1966,10 +2009,44 @@ class App(tk.Tk):
         self._set_status("⏭ Wechselt gleich (Discord erlaubt nur alle 15 Sekunden ein Update)")
 
     def create_desktop_shortcut(self) -> None:
+        if not IS_WINDOWS:
+            self._create_linux_shortcut()
+            return
+        self._create_windows_shortcut()
+
+    def _create_linux_shortcut(self) -> None:
+        """Starter im Anwendungsmenü und – falls vorhanden – auf dem Desktop."""
+        import subprocess
+        written = []
+        try:
+            apps = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "applications"
+            apps.mkdir(parents=True, exist_ok=True)
+            menu_entry = apps / "kaffee-code.desktop"
+            menu_entry.write_text(desktop_entry(), encoding="utf-8")
+            menu_entry.chmod(0o755)
+            written.append("Anwendungsmenü")
+            try:
+                desktop = Path(subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True,
+                                              text=True, timeout=5).stdout.strip())
+            except (OSError, subprocess.SubprocessError):
+                desktop = Path.home() / "Desktop"
+            if desktop.is_dir() and desktop != Path.home():
+                icon = desktop / "kaffee-code.desktop"
+                icon.write_text(desktop_entry(), encoding="utf-8")
+                icon.chmod(0o755)
+                # GNOME: Starter als vertrauenswürdig markieren, sonst fragt es beim ersten Start
+                subprocess.run(["gio", "set", str(icon), "metadata::trusted", "true"],
+                               capture_output=True, timeout=5)
+                written.append("Desktop")
+        except (OSError, subprocess.SubprocessError) as e:
+            if not written:
+                messagebox.showerror("Verknüpfung", f"Der Starter konnte nicht erstellt werden:\n{e}")
+                return
+        self._set_status(f"✓ Starter „Kaffee & Code“ angelegt: {' und '.join(written)}")
+
+    def _create_windows_shortcut(self) -> None:
         """Legt „Kaffee & Code.lnk“ auf dem Desktop an (über Windows' eigenes WScript.Shell)."""
-        exe = Path(sys.executable)
-        pyw = exe.with_name("pythonw.exe")
-        exe = pyw if pyw.exists() else exe
+        exe = gui_python()
 
         def ps(text) -> str:            # Text sicher in PowerShell-Hochkommas einbetten
             return "'" + str(text).replace("'", "''") + "'"
