@@ -56,6 +56,10 @@ fi
 command -v xprintidle >/dev/null 2>&1 ||
     echo "ℹ  Für die AFK-Erkennung bitte „xprintidle“ installieren (z. B. sudo apt install xprintidle). Nur X11, nicht Wayland."
 
+# Icon erzeugen, falls es fehlt
+[ -f icon.png ] || "$VPY" -c 'import rpc, sys; sys.exit(0 if rpc.ensure_icon_files() else 1)' ||
+    echo "Hinweis: Icon konnte nicht erstellt werden, Details in fehler.log."
+
 # 6) Starten – im Hintergrund, damit das Terminal geschlossen werden kann
 nohup "$VPY" rpc.py >/dev/null 2>&1 &
 echo "✓ Kaffee & Code läuft. Fehler landen in fehler.log."

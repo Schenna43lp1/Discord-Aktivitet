@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Kaffee & Code – App-Icon. rpc.py zeichnet dasselbe Motiv als icon.png / icon.ico -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5865F2"/>
+      <stop offset="1" stop-color="#3C45A5"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="220" fill="url(#bg)"/>
+
+  <!-- Dampf -->
+  <g fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round">
+    <path d="M340 170 A40 60 0 0 0 340 290 A40 50 0 0 1 340 370"/>
+    <path d="M465 170 A40 60 0 0 0 465 290 A40 50 0 0 1 465 370"/>
+    <path d="M590 170 A40 60 0 0 0 590 290 A40 50 0 0 1 590 370"/>
+  </g>
+
+  <!-- Henkel, Tasse, Untertasse -->
+  <circle cx="740" cy="600" r="90" fill="none" stroke="#fff" stroke-width="60"/>
+  <path d="M230 400 H700 V730 A90 90 0 0 1 610 820 H320 A90 90 0 0 1 230 730 Z" fill="#fff"/>
+  <rect x="170" y="840" width="590" height="60" rx="30" fill="#fff"/>
+
+  <!-- </> auf der Tasse -->
+  <g fill="none" stroke="#5865F2" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="380,540 320,610 380,680"/>
+    <line x1="500" y1="520" x2="430" y2="700"/>
+    <polyline points="550,540 610,610 550,680"/>
+  </g>
+</svg>

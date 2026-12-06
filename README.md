@@ -130,6 +130,8 @@ Ein **●** im Fenstertitel bedeutet: Es gibt ungespeicherte Änderungen. Discor
 | `config.json` | Deine Einstellungen (wird vom Programm geschrieben, Bearbeiten von Hand ist nicht nötig) |
 | `requirements.txt` | Benötigte Pakete: `pypresence`, `psutil`, `pystray`, `Pillow` |
 | `fehler.log` | Entsteht nur bei Fehlern, mit Uhrzeit und Ort des Fehlers |
+| `icon.svg` | Das App-Icon als Vektorgrafik (zum Ansehen oder Bearbeiten) |
+| `icon.png` / `icon.ico` | Werden beim ersten Start aus demselben Motiv erzeugt; für Fenster, Taskleiste, Tray und Verknüpfung |
 
 ---
 

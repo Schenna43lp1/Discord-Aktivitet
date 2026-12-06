@@ -42,4 +42,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem Icon (icon.png / icon.ico) erzeugen, falls es fehlt - Fehler hier sichtbar machen
+if not exist icon.ico (
+    "%PY%" -c "import rpc, sys; sys.exit(0 if rpc.ensure_icon_files() else 1)"
+    if errorlevel 1 echo Hinweis: Icon konnte nicht erstellt werden, Details in fehler.log.
+)
+
 start "" "%PYW%" rpc.py

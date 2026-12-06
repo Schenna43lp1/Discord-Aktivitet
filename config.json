@@ -59,5 +59,7 @@
   },
   "app_rules": [],
   "schedule": [],
-  "minimize_to_tray": true
+  "minimize_to_tray": true,
+  "autosave": true,
+  "auto_connect": true
 }

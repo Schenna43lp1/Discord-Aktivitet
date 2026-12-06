@@ -171,6 +171,65 @@ def fetch_app_info(client_id: str) -> tuple[str, dict]:
     return info.get("name", ""), urls
 
 
+ICON_PNG = APP_DIR / "icon.png"
+ICON_ICO = APP_DIR / "icon.ico"
+
+
+def draw_icon(size: int = 256):
+    """Zeichnet das App-Icon (Kaffeetasse mit </>) – dasselbe Motiv wie icon.svg. Braucht Pillow."""
+    from PIL import Image, ImageDraw
+
+    s = 1024                                    # groß zeichnen, dann verkleinern = glatte Kanten
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+
+    # Hintergrund: abgerundetes Quadrat mit Verlauf (Discord-Blau)
+    grad = Image.new("RGBA", (s, s))
+    gd = ImageDraw.Draw(grad)
+    top, bottom = (88, 101, 242), (60, 69, 165)
+    for y in range(s):
+        t = y / (s - 1)
+        gd.line([(0, y), (s, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(top, bottom)) + (255,))
+    mask = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, s - 1, s - 1), radius=220, fill=255)
+    img.paste(grad, (0, 0), mask)
+
+    d = ImageDraw.Draw(img)
+    white, blue = (255, 255, 255, 255), (88, 101, 242, 255)
+
+    def stroke(points, color, width):           # Linie mit runden Enden
+        d.line(points, fill=color, width=width, joint="curve")
+        r = width // 2
+        for x, y in (points[0], points[-1]):
+            d.ellipse((x - r, y - r, x + r, y + r), fill=color)
+
+    for x in (340, 465, 590):                    # Dampf
+        d.arc((x - 40, 170, x + 40, 290), start=90, end=270, fill=white, width=36)
+        d.arc((x - 40, 270, x + 40, 370), start=270, end=90, fill=white, width=36)
+    d.ellipse((620, 480, 860, 720), outline=white, width=60)          # Henkel
+    d.rounded_rectangle((230, 400, 700, 820), radius=90, fill=white)   # Tasse
+    d.rectangle((230, 400, 700, 520), fill=white)                       # gerader Rand oben
+    d.rounded_rectangle((170, 840, 760, 900), radius=30, fill=white)   # Untertasse
+    stroke([(380, 540), (320, 610), (380, 680)], blue, 44)              # <
+    stroke([(500, 520), (430, 700)], blue, 44)                          # /
+    stroke([(550, 540), (610, 610), (550, 680)], blue, 44)              # >
+
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def ensure_icon_files() -> bool:
+    """Legt icon.png und icon.ico beim ersten Start an. False, wenn Pillow fehlt."""
+    if ICON_PNG.exists() and ICON_ICO.exists():
+        return True
+    try:
+        img = draw_icon(256)
+        img.save(ICON_PNG)
+        img.save(ICON_ICO, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+        return True
+    except Exception:
+        log_exception(*sys.exc_info(), "Icon erzeugen")    # nicht mehr still verschlucken
+        return False
+
+
 class _LastInput(ctypes.Structure):
     _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
 
@@ -365,7 +424,8 @@ def desktop_entry(extra_args: str = "") -> str:
     """Linux-Starter (.desktop-Datei) für Autostart und Anwendungsmenü."""
     return ("[Desktop Entry]\nType=Application\nName=Kaffee & Code\nComment=Discord-Aktivität\n"
             f'Exec="{gui_python()}" "{Path(__file__).resolve()}"{extra_args}\n'
-            f"Path={APP_DIR}\nIcon=applications-games\nTerminal=false\nCategories=Utility;\n")
+            f"Path={APP_DIR}\nIcon={ICON_PNG if ICON_PNG.exists() else 'applications-games'}\n"
+            "Terminal=false\nCategories=Utility;\n")
 
 
 def set_autostart(enabled: bool) -> None:
@@ -804,6 +864,7 @@ class App(tk.Tk):
         self.style = ttk.Style(self)
         self._apply_theme()
         self._build_ui()
+        self._set_window_icon()
         dark_title_bar(self)
         self.loading = True
         self._load_general()
@@ -841,6 +902,19 @@ class App(tk.Tk):
         elif self.cfg.get("auto_connect", True) and not validate(self.cfg):
             # Alles eingerichtet? Dann direkt verbinden – kein Klick auf „Starten“ nötig
             self.after(800, self.toggle)
+
+    def _set_window_icon(self) -> None:
+        """Icon für Fenster, Taskleiste und Dialoge. Wird beim ersten Start gezeichnet."""
+        if not (ICON_PNG.exists() and ICON_ICO.exists()):
+            ensure_icon_files()
+        try:
+            if IS_WINDOWS and ICON_ICO.exists():
+                self.iconbitmap(default=str(ICON_ICO))      # „default“ = gilt auch für alle Dialoge
+            elif ICON_PNG.exists():
+                self._icon_photo = tk.PhotoImage(file=str(ICON_PNG))
+                self.iconphoto(True, self._icon_photo)
+        except tk.TclError:
+            pass
 
     # ---------- Helfer
     @property
@@ -1894,14 +1968,14 @@ class App(tk.Tk):
     def _setup_tray(self) -> None:
         try:
             import pystray
-            from PIL import Image, ImageDraw
+            from PIL import Image
         except ImportError:
             return
 
-        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(img)
-        draw.ellipse((2, 2, 62, 62), fill=(111, 78, 55))
-        draw.text((17, 25), "K&C", fill="white")
+        try:
+            img = Image.open(ICON_PNG).resize((64, 64), Image.LANCZOS) if ICON_PNG.exists() else draw_icon(64)
+        except Exception:
+            img = draw_icon(64)
         send = self.messages.put
         def pick(key):
             return lambda icon, item: send(("pin", key))
@@ -2057,6 +2131,7 @@ class App(tk.Tk):
             f"$s.TargetPath = {ps(exe)}; "
             f"$s.Arguments = {ps(chr(34) + str(Path(__file__).resolve()) + chr(34))}; "
             f"$s.WorkingDirectory = {ps(APP_DIR)}; "
+            + (f"$s.IconLocation = {ps(ICON_ICO)}; " if ICON_ICO.exists() else "") +
             "$s.Description = 'Discord-Aktivität'; $s.Save()"
         )
         try:
@@ -2179,10 +2254,44 @@ def log_exception(exc_type, exc, tb, where: str = "") -> None:
         pass
 
 
+_instance_lock = None     # hält Mutex/Sperrdatei, solange das Programm läuft
+
+
+def single_instance() -> bool:
+    """True, wenn noch keine andere Instanz läuft. Verhindert, dass ein altes Programm im Tray weiterläuft."""
+    global _instance_lock
+    try:
+        if IS_WINDOWS:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            _instance_lock = kernel32.CreateMutexW(None, False, "KaffeeCode.DiscordPresence")
+            return ctypes.get_last_error() != 183      # ERROR_ALREADY_EXISTS
+        import fcntl
+        _instance_lock = open(APP_DIR / ".lock", "w")
+        fcntl.flock(_instance_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+    except Exception:
+        return True          # im Zweifel lieber starten
+
+
 def main() -> None:
     sys.excepthook = lambda t, e, tb: log_exception(t, e, tb, "Programm")
     threading.excepthook = lambda a: log_exception(a.exc_type, a.exc_value, a.exc_traceback, "Thread")
     tk.Tk.report_callback_exception = lambda self, t, e, tb: log_exception(t, e, tb, "Fenster")
+    if IS_WINDOWS:
+        # Eigene App-Kennung: sonst zeigt die Taskleiste das Python-Logo statt unseres Icons
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KaffeeCode.DiscordPresence")
+        except Exception:
+            pass
+    if not single_instance():
+        native_messagebox.showinfo(
+            "Kaffee & Code läuft schon",
+            "Das Programm läuft bereits im Hintergrund (Symbol unten rechts in der Taskleiste).\n\n"
+            "Doppelklick auf das Symbol öffnet das Fenster.\n"
+            "Nach einem Update: Rechtsklick aufs Symbol → Beenden, dann neu starten.")
+        return
     try:
         App().mainloop()
     except Exception:
