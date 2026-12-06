@@ -113,6 +113,34 @@ Wenn mehrere Regeln gleichzeitig passen, gilt diese Reihenfolge:
 
 Das Programm prüft alle 5 Sekunden, ob sich etwas geändert hat.
 
+### Platzhalter
+
+Platzhalter werden beim Anzeigen durch den aktuellen Wert ersetzt. Sie funktionieren in der **oberen und unteren Zeile**
+und in den **Texten der Bilder** (beim Drüberfahren), nicht in Buttons.
+
+| Platzhalter | Wird zu | Beispiel |
+|---|---|---|
+| `{uhrzeit}` | aktuelle Uhrzeit | `14:05` |
+| `{datum}` | heutiges Datum | `06.12.2026` |
+| `{wochentag}` | heutiger Wochentag | `Sonntag` |
+| `{profil}` | Name des gerade aktiven Profils | `Arbeit` |
+| `{programm}` | Programm, das die **Programm-Erkennung** gefunden hat, ohne `.exe` | `Code` |
+
+Beispiele:
+
+```
+Am Coden seit {uhrzeit}          →  Am Coden seit 14:05
+{wochentag}, {datum}             →  Sonntag, 06.12.2026
+Arbeitet in {programm}           →  Arbeitet in Code
+Profil: {profil}                 →  Profil: Arbeit
+```
+
+Gut zu wissen:
+- Der Wert gilt ab dem **letzten Statuswechsel**. `{uhrzeit}` läuft also nicht live mit, dafür gibt es den Timer.
+- `{programm}` ist nur gefüllt, wenn unter *Automatik → Programm-Erkennung* eine Regel greift. Sonst ist es leer.
+  Bleibt dadurch eine Zeile leer oder fast leer, lässt das Programm sie weg, statt Discord einen Fehler zu schicken.
+- Die Live-Vorschau zeigt für `{programm}` das erste Programm aus deinen Regeln (oder `Code`).
+
 ### Tastenkürzel
 
 | Kürzel | Aktion |
