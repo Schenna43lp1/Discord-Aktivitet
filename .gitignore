@@ -221,4 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-./.claude
+.claude/
+
+# Kaffee & Code: persönliche und Laufzeit-Dateien
+config.json
+.lock

@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "C:\Users\marku\Desktop\DCscripts\RPT\rpc.py", line 368, in run
-    self._run()
-    ~~~~~~~~~^^
-  File "C:\Users\marku\Desktop\DCscripts\RPT\rpc.py", line 430, in _run
-    ctx_profile, reason = self._context(cfg)
-                          ~~~~~~~~~~~~~^^^^^
-TypeError: '_contextvars.Context' object is not callable
