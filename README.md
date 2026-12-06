@@ -53,7 +53,7 @@ Fährst du mit der Maus über einen Button, erscheint eine kurze Erklärung. **?
 | **Tab Automatik** | AFK, Programm-Erkennung, Zeitplan |
 | **Tab Einstellungen** | Automatisch speichern, Infobereich, Autostart, Import/Export |
 | **Rechts** | Live-Vorschau, wie andere dein Profil sehen |
-| **Unten** | Status-Punkt (grün = läuft) und die Buttons Anheften · Nächster · Speichern · Starten |
+| **Unten** | Status-Punkt (grün = läuft) und die Buttons Fokus & Pause · Anheften · Nächster · Speichern · Starten |
 
 ### Linux
 
@@ -91,7 +91,11 @@ Unterschiede zu Windows:
 | **Programm-Erkennung** | Profil automatisch, wenn ein Programm läuft, z. B. `Code.exe` → „Coden“ |
 | **AFK** | Nach X Minuten ohne Maus/Tastatur: Aktivität ausblenden oder ein AFK-Profil zeigen |
 | **Anheften / Nächster** | Einen Status festhalten oder sofort zum nächsten springen |
-| **Platzhalter** | `{uhrzeit}` `{datum}` `{wochentag}` in jedem Text |
+| **Platzhalter** | `{uhrzeit}` `{datum}` `{wochentag}` `{profil}` `{programm}` in jedem Text (`{programm}` = von der Programm-Erkennung gefundenes Programm) |
+| **Fokus-Timer** | 25 oder 50 Minuten „Im Fokus 🎯“ mit Countdown auf Discord; Text unter *Einstellungen* änderbar |
+| **Unsichtbar-Pause** | Aktivität für 15, 30 oder 60 Minuten ausblenden, danach geht es automatisch weiter |
+| **Benachrichtigungen** | Meldung, wenn Fokus oder Pause vorbei sind oder die Discord-Verbindung abreißt |
+| **Bild-Auswahl** | Die Bild-Felder zeigen per Pfeil deine im Developer Portal hochgeladenen Bilder |
 | **Vorlagen** | 9 fertige Status zum Anklicken |
 | **Import / Export** | Profile als `.json` sichern oder mit Freunden teilen |
 | **Live-Vorschau** | Zeigt ungefähr, wie andere dein Profil sehen, inkl. App-Name und Bild |
@@ -104,7 +108,7 @@ Unterschiede zu Windows:
 Wenn mehrere Regeln gleichzeitig passen, gilt diese Reihenfolge:
 
 ```
-📌 Angeheftet  ›  AFK  ›  Programm-Erkennung  ›  Zeitplan  ›  im Fenster ausgewähltes Profil
+🎯 Fokus / ⏸ Pause  ›  📌 Angeheftet  ›  AFK  ›  Programm-Erkennung  ›  Zeitplan  ›  im Fenster ausgewähltes Profil
 ```
 
 Das Programm prüft alle 5 Sekunden, ob sich etwas geändert hat.

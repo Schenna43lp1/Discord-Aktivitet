@@ -73,6 +73,9 @@ WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samsta
 DAY_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 AFK_HIDE_KEY = "__hide__"
 AFK_HIDE_LABEL = "Aktivität ausblenden"
+FOCUS_KEY = "__fokus__"                 # interner „Profilname“ für den Fokus-Timer
+FOCUS_MINUTES = (25, 50)
+PAUSE_MINUTES = (15, 30, 60)
 
 TEXT_FIELDS = [
     # (Schlüssel, Beschriftung, Hinweis)
@@ -94,6 +97,7 @@ TEMPLATES = [
     ("🍕 Essen", {"details": "Beim Essen", "state": "Bin gleich wieder da"}),
     ("💤 Schlafen", {"details": "Schläft", "state": "Bis morgen 💤"}),
     ("📅 Wochentag", {"details": "{wochentag}, {datum}", "state": "Schönen Tag!"}),
+    ("🧑‍💻 Erkanntes Programm", {"details": "Arbeitet in {programm}", "state": "Profil: {profil}"}),
 ]
 
 DEFAULT_STATUS = {
@@ -111,6 +115,9 @@ DEFAULT_CONFIG = {
     "minimize_to_tray": True,
     "autosave": True,
     "auto_connect": True,
+    "notifications": True,
+    "focus_details": "Im Fokus 🎯",
+    "focus_state": "Bitte nicht stören",
 }
 
 
@@ -120,12 +127,20 @@ def key_for(options: dict, label: str):
     return next((k for k, v in options.items() if v == label), next(iter(options)))
 
 
-def fill(text: str) -> str:
-    """Platzhalter ersetzen: {uhrzeit} {datum} {wochentag}"""
+def fill(text: str, extra: dict | None = None) -> str:
+    """Platzhalter ersetzen: {uhrzeit} {datum} {wochentag} sowie {programm} {profil} aus extra."""
     now = datetime.now()
-    return (text.replace("{uhrzeit}", now.strftime("%H:%M"))
+    text = (text.replace("{uhrzeit}", now.strftime("%H:%M"))
                 .replace("{datum}", now.strftime("%d.%m.%Y"))
                 .replace("{wochentag}", WOCHENTAGE[now.weekday()]))
+    for key, value in (extra or {}).items():
+        text = text.replace("{" + key + "}", value)
+    return text
+
+
+def program_label(process: str) -> str:
+    """'Code.exe' -> 'Code' – lesbarer Name für {programm}."""
+    return Path(process).stem if process.lower().endswith(".exe") else process
 
 
 def fmt_duration(seconds: int) -> str:
@@ -390,18 +405,22 @@ def validate(cfg: dict) -> list[str]:
                 parse_hhmm(rule[key])
             except ValueError:
                 errors.append(f"Zeitplan: Uhrzeit „{rule[key]}“ ist ungültig (Format 08:30).")
+    for key, name in (("focus_details", "Obere Zeile"), ("focus_state", "Untere Zeile")):
+        if not 2 <= len(cfg.get(key, "")) <= 128:
+            errors.append(f"Fokus-Timer: {name} braucht 2 bis 128 Zeichen.")
     return errors
 
 
-def build_activity(status: dict, cfg: dict, timestamps: dict | None) -> dict:
+def build_activity(status: dict, cfg: dict, timestamps: dict | None, extra: dict | None = None) -> dict:
     activity: dict = {"type": cfg["activity_type"]}
     for key in ("details", "state"):
-        if status.get(key):
-            activity[key] = fill(status[key])[:128]
+        text = fill(status.get(key, ""), extra).strip()
+        if len(text) >= 2:               # Discord lehnt 1 Zeichen ab (z. B. leeres {programm})
+            activity[key] = text[:128]
     assets = {}
     for key in ("large_image", "large_text", "small_image", "small_text"):
         if status.get(key):
-            assets[key] = fill(status[key])[:128] if key.endswith("_text") else status[key]
+            assets[key] = fill(status[key], extra)[:128] if key.endswith("_text") else status[key]
     if assets:
         activity["assets"] = assets
     if timestamps:
@@ -451,12 +470,16 @@ class PresenceWorker(threading.Thread):
         self.get_config = get_config
         self.messages = messages
         self.pinned = pinned                       # (Profil, Index) – vom Fenster aus änderbar
+        self.session: dict | None = None           # {"kind": "focus"|"pause", "until": Zeitstempel}
         self.stop_event = threading.Event()
         self.refresh_event = threading.Event()     # aktuellen Status neu senden
         self.skip_event = threading.Event()        # sofort zum nächsten Status
 
     def log(self, text: str) -> None:
         self.messages.put(("log", text))
+
+    def notify(self, text: str) -> None:
+        self.messages.put(("notify", text))
 
     def run(self) -> None:
         try:
@@ -503,6 +526,7 @@ class PresenceWorker(threading.Thread):
         shown_since = program_start
         hidden = False
         advance = True
+        connection_lost = False
 
         while not self.stop_event.is_set():
             cfg = self.get_config()
@@ -514,6 +538,9 @@ class PresenceWorker(threading.Thread):
                     rpc.connect()
                     hidden = False
                     self.log("✅ Mit Discord verbunden")
+                    if connection_lost:
+                        connection_lost = False
+                        self.notify("Wieder mit Discord verbunden ✅")
                 except not_found:
                     rpc = None
                     self.log("⏳ Discord-App nicht gefunden – neuer Versuch in 15 s")
@@ -524,8 +551,21 @@ class PresenceWorker(threading.Thread):
                     return
 
             ctx_profile, reason = self._current_profile(cfg)
+            program = program_label(reason[:-len(" läuft")]) if reason.endswith(" läuft") else ""
+
+            session = self.session
+            if session and time.time() >= session["until"]:
+                if self.session is session:
+                    self.session = None
+                self.messages.put(("session_end", session["kind"]))
+                session = None
+
             pin = self.pinned
-            if pin and pin[0] in profiles and pin[1] < len(profiles[pin[0]]):
+            if session and session["kind"] == "pause":
+                profile, idx, reason = None, None, "Pause"
+            elif session:
+                profile, idx, reason = FOCUS_KEY, 0, "Fokus"
+            elif pin and pin[0] in profiles and pin[1] < len(profiles[pin[0]]):
                 profile, idx, reason = pin[0], pin[1], "angeheftet"
             elif ctx_profile is None:
                 profile, idx = None, None
@@ -544,28 +584,42 @@ class PresenceWorker(threading.Thread):
                         rpc.clear()
                         hidden, shown = True, None
                         self.messages.put(("showing", None))
-                        self.log("💤 AFK – Aktivität ausgeblendet")
+                        if reason == "Pause":
+                            until = datetime.fromtimestamp(session["until"]).strftime("%H:%M")
+                            self.log(f"⏸ Pause – unsichtbar bis {until}")
+                        else:
+                            self.log("💤 AFK – Aktivität ausgeblendet")
                 else:
                     hidden = False
                     key = (profile, idx)
                     if key != shown:
                         shown_since = int(time.time())
-                    statuses = profiles[profile]
-                    rotating = pin is None and len(statuses) > 1
-                    mode = cfg["timer_mode"]
-                    if mode == "start":
-                        timestamps = {"start": program_start}
-                    elif mode == "status" or (mode == "countdown" and not rotating):
-                        timestamps = {"start": shown_since}
-                    elif mode == "countdown":
-                        timestamps = {"end": int(time.time()) + cfg["interval_seconds"]}
+                    if profile == FOCUS_KEY:
+                        # Fokus: eigener Text, Logo vom aktuellen Profil, Countdown bis zum Ende
+                        base = profiles.get(ctx_profile) or next(iter(profiles.values()))
+                        status = dict(DEFAULT_STATUS, details=cfg["focus_details"], state=cfg["focus_state"],
+                                      large_image=base[0]["large_image"], large_text=base[0]["large_text"])
+                        timestamps = {"end": int(session["until"])}
+                        label = f"Fokus bis {datetime.fromtimestamp(session['until']).strftime('%H:%M')}"
                     else:
-                        timestamps = None
-                    status = statuses[idx]
+                        statuses = profiles[profile]
+                        rotating = pin is None and len(statuses) > 1
+                        mode = cfg["timer_mode"]
+                        if mode == "start":
+                            timestamps = {"start": program_start}
+                        elif mode == "status" or (mode == "countdown" and not rotating):
+                            timestamps = {"start": shown_since}
+                        elif mode == "countdown":
+                            timestamps = {"end": int(time.time()) + cfg["interval_seconds"]}
+                        else:
+                            timestamps = None
+                        status = statuses[idx]
+                        label = f"Profil „{profile}“ ({reason})"
+                    extra = {"programm": program, "profil": ctx_profile or ""}
                     try:
-                        self._send(rpc, build_activity(status, cfg, timestamps))
-                        self.log(f"🟢 {fill(status['details'] or status['state'])}  ·  "
-                                 f"Profil „{profile}“ ({reason})")
+                        self._send(rpc, build_activity(status, cfg, timestamps, extra))
+                        icon = "🎯" if profile == FOCUS_KEY else "🟢"
+                        self.log(f"{icon} {fill(status['details'] or status['state'], extra)}  ·  {label}")
                     except lost:
                         raise
                     except Exception as e:  # z. B. Discord lehnt ein Feld ab
@@ -574,6 +628,9 @@ class PresenceWorker(threading.Thread):
                     self.messages.put(("showing", key))
             except lost:
                 self.log("⚠️ Verbindung verloren – verbinde neu …")
+                if not connection_lost:
+                    connection_lost = True
+                    self.notify("Verbindung zu Discord verloren – ich verbinde automatisch neu.")
                 rpc, hidden = None, False
                 self.stop_event.wait(5)
                 continue
@@ -583,12 +640,13 @@ class PresenceWorker(threading.Thread):
             self.refresh_event.clear()
             self.skip_event.clear()
             advance = True
-            deadline = last_update + cfg["interval_seconds"]
+            # Während Fokus/Pause nicht rotieren, sondern bis zu deren Ende warten
+            deadline = session["until"] if session else last_update + cfg["interval_seconds"]
             next_check = last_update + CONTEXT_CHECK
             ctx_changed = False
             while not self.stop_event.is_set():
                 now = time.time()
-                if not hidden and now >= deadline:
+                if (session or not hidden) and now >= deadline:
                     break
                 if now >= next_check:
                     next_check = now + CONTEXT_CHECK
@@ -841,6 +899,8 @@ class App(tk.Tk):
         self.loading = False
         self.current = 0
         self.pinned: tuple | None = None
+        self.session: dict | None = None      # laufender Fokus-Timer oder Pause
+        self.image_boxes: list = []           # Bild-Felder mit Auswahl der hochgeladenen Bilder
         self.active: tuple | None = None
         self.app_name = ""
         self.assets: dict = {}
@@ -954,6 +1014,11 @@ class App(tk.Tk):
         self.var_tray = tk.BooleanVar()
         self.var_autosave = tk.BooleanVar()
         self.var_autoconnect = tk.BooleanVar()
+        self.var_notify = tk.BooleanVar()
+        self.var_focus_details = tk.StringVar()
+        self.var_focus_state = tk.StringVar()
+        for v in (self.var_focus_details, self.var_focus_state):
+            v.trace_add("write", lambda *_: None if self.loading else self._update_dirty())
         self.var_autostart = tk.BooleanVar(value=STARTUP_FILE.exists())
 
         header = ttk.Frame(self, padding=(20, 16, 20, 4))
@@ -1184,7 +1249,8 @@ class App(tk.Tk):
                     row=len(keys), column=0, columnspan=3, sticky="w", pady=(6, 0))
 
         section(0, "TEXT", ["details", "state"],
-                "Platzhalter möglich: {uhrzeit}  {datum}  {wochentag}  (Stand beim letzten Wechsel)")
+                "Platzhalter: {uhrzeit}  {datum}  {wochentag}  {profil}  {programm}\n"
+                "({programm} = von der Programm-Erkennung gefundenes Programm; Stand beim letzten Wechsel)")
         section(1, "BILDER", ["large_image", "large_text", "small_image", "small_text"],
                 "Bild-URL (https://…) oder Name eines Bildes aus dem Developer Portal. Alles optional.")
         section(2, "BUTTONS  (optional, max. 2)", ["b1_label", "b1_url", "b2_label", "b2_url"],
@@ -1200,7 +1266,15 @@ class App(tk.Tk):
         var.trace_add("write", lambda *_: self._on_form_change())
         self.vars[key] = var
         ttk.Label(parent, text=label, width=16).grid(row=r, column=0, sticky="w", pady=4)
-        ttk.Entry(parent, textvariable=var).grid(row=r, column=1, sticky="ew", padx=12, pady=4)
+        if key in ("large_image", "small_image"):
+            # Aufklappliste mit den im Developer Portal hochgeladenen Bildern – Tippen geht weiterhin
+            field = ttk.Combobox(parent, textvariable=var, values=sorted(self.assets))
+            self.image_boxes.append(field)
+            Tooltip(field, "Pfeil = deine hochgeladenen Bilder aus dem Developer Portal.\n"
+                           "Oder eine Bild-URL (https://…) eintippen.")
+        else:
+            field = ttk.Entry(parent, textvariable=var)
+        field.grid(row=r, column=1, sticky="ew", padx=12, pady=4)
         ttk.Label(parent, text=hint, style="Hint.TLabel", width=20).grid(row=r, column=2, sticky="w")
 
     def _build_automation(self, tab) -> None:
@@ -1318,6 +1392,24 @@ class App(tk.Tk):
         ttk.Label(b, text="Dann musst du nicht jedes Mal auf „Starten“ klicken.",
                   style="Hint.TLabel").pack(anchor="w", padx=(26, 0))
 
+        b = box("FOKUS-TIMER")
+        b.columnconfigure(1, weight=1)
+        for r, (text, var) in enumerate((("Obere Zeile", self.var_focus_details),
+                                         ("Untere Zeile", self.var_focus_state))):
+            ttk.Label(b, text=text, width=16).grid(row=r, column=0, sticky="w", pady=3)
+            ttk.Entry(b, textvariable=var).grid(row=r, column=1, sticky="ew", padx=(12, 0), pady=3)
+        ttk.Label(b, style="Hint.TLabel", wraplength=500, justify="left",
+                  text="Wird während des Fokus-Timers gezeigt, mit Countdown. Starten: unten „Fokus & Pause“ "
+                       "oder Rechtsklick aufs Tray-Symbol.").grid(row=2, column=0, columnspan=2, sticky="w",
+                                                                  pady=(6, 0))
+
+        b = box("BENACHRICHTIGUNGEN")
+        ttk.Checkbutton(b, text="Windows-Benachrichtigungen anzeigen" if IS_WINDOWS
+                        else "Desktop-Benachrichtigungen anzeigen",
+                        variable=self.var_notify, command=self._update_dirty).pack(anchor="w")
+        ttk.Label(b, text="Wenn Fokus oder Pause vorbei sind und wenn die Verbindung zu Discord abreißt.",
+                  style="Hint.TLabel").pack(anchor="w", padx=(26, 0))
+
         b = box("VERKNÜPFUNG")
         ttk.Button(b, text="Verknüpfung auf dem Desktop erstellen", style="Accent.TButton",
                    command=self.create_desktop_shortcut).pack(anchor="w")
@@ -1385,17 +1477,31 @@ class App(tk.Tk):
         tk.Label(bar, textvariable=self.var_status, fg=C["text"], bg=C["surface"], font=(FONT, 10),
                  anchor="w").grid(row=0, column=1, sticky="ew")
         # Keine bunten Emojis in Buttons: die sind unterschiedlich hoch und verschieben die Zeile
+        self.btn_session = ttk.Menubutton(bar, text="Fokus & Pause", width=14)
+        session_menu = tk.Menu(self.btn_session, tearoff=False)
+        for m in FOCUS_MINUTES:
+            session_menu.add_command(label=f"Fokus {m} Minuten", command=lambda m=m: self.start_session("focus", m))
+        session_menu.add_separator()
+        for m in PAUSE_MINUTES:
+            session_menu.add_command(label=f"Unsichtbar für {m} Minuten",
+                                     command=lambda m=m: self.start_session("pause", m))
+        session_menu.add_separator()
+        session_menu.add_command(label="Beenden", command=self.end_session)
+        self.btn_session["menu"] = session_menu
+        self.btn_session.grid(row=0, column=2, padx=4, sticky="ns")
+        Tooltip(self.btn_session, "Fokus: zeigt „Im Fokus“ mit Countdown.\n"
+                                  "Unsichtbar: blendet die Aktivität für eine Weile aus.")
         self.btn_pin = ttk.Button(bar, text="Anheften", width=10, command=self.toggle_pin)
-        self.btn_pin.grid(row=0, column=2, padx=4, sticky="ns")
+        self.btn_pin.grid(row=0, column=3, padx=4, sticky="ns")
         Tooltip(self.btn_pin, "Nur den markierten Status zeigen – kein automatischer Wechsel mehr")
         nxt = ttk.Button(bar, text="Nächster  ›", width=10, command=self.next_status)
-        nxt.grid(row=0, column=3, padx=4, sticky="ns")
+        nxt.grid(row=0, column=4, padx=4, sticky="ns")
         Tooltip(nxt, "Sofort zum nächsten Status wechseln (Discord erlaubt das alle 15 Sekunden)")
         sv = ttk.Button(bar, text="Speichern", width=10, command=self.save)
-        sv.grid(row=0, column=4, padx=4, sticky="ns")
+        sv.grid(row=0, column=5, padx=4, sticky="ns")
         Tooltip(sv, "Einstellungen speichern (Strg+S). Mit „automatisch speichern“ unnötig.")
         self.btn_start = ttk.Button(bar, text="▶  Starten", width=11, style="Accent.TButton", command=self.toggle)
-        self.btn_start.grid(row=0, column=5, padx=(4, 0), sticky="ns")
+        self.btn_start.grid(row=0, column=6, padx=(4, 0), sticky="ns")
         Tooltip(self.btn_start, "Aktivität auf deinem Discord-Profil anzeigen bzw. wieder ausblenden")
 
     # ================================================================ Darstellung
@@ -1513,6 +1619,9 @@ class App(tk.Tk):
         self.var_tray.set(bool(c["minimize_to_tray"]) and self._tray_available())
         self.var_autosave.set(bool(c.get("autosave", True)))
         self.var_autoconnect.set(bool(c.get("auto_connect", True)))
+        self.var_notify.set(bool(c.get("notifications", True)))
+        self.var_focus_details.set(c.get("focus_details", DEFAULT_CONFIG["focus_details"]))
+        self.var_focus_state.set(c.get("focus_state", DEFAULT_CONFIG["focus_state"]))
 
     def _read_form(self) -> dict:
         old = self.statuses[self.current]
@@ -1562,6 +1671,9 @@ class App(tk.Tk):
         c["minimize_to_tray"] = self.var_tray.get()
         c["autosave"] = self.var_autosave.get()
         c["auto_connect"] = self.var_autoconnect.get()
+        c["notifications"] = self.var_notify.get()
+        c["focus_details"] = self.var_focus_details.get().strip()
+        c["focus_state"] = self.var_focus_state.get().strip()
         return c
 
     def _get_saved(self) -> dict:
@@ -1888,8 +2000,11 @@ class App(tk.Tk):
         s = self.statuses[self.current]
         self.pv_kind.config(text=self.var_type.get().upper())
         self.pv_name.config(text=self.app_name or "(Name deiner App)")
-        self.pv_details.config(text=fill(s["details"]))
-        self.pv_state.config(text=fill(s["state"]))
+        # {programm} in der Vorschau mit dem ersten Programm aus der Programm-Erkennung zeigen
+        rules = self.cfg.get("app_rules") or []
+        extra = {"programm": program_label(rules[0]["process"]) if rules else "Code", "profil": self.profile}
+        self.pv_details.config(text=fill(s["details"], extra))
+        self.pv_state.config(text=fill(s["state"], extra))
         mode = key_for(TIMER_OPTIONS, self.var_timer_mode.get())
         try:
             interval = int(self.var_interval.get())
@@ -1994,9 +2109,22 @@ class App(tk.Tk):
                                                   radio=True))
             return items
 
+        def session(kind, minutes):
+            return lambda icon, item: send(("session", (kind, minutes)))
+
+        def session_items():
+            items = [pystray.MenuItem(f"Fokus {m} Minuten", session("focus", m)) for m in FOCUS_MINUTES]
+            items.append(pystray.Menu.SEPARATOR)
+            items += [pystray.MenuItem(f"Unsichtbar für {m} Minuten", session("pause", m)) for m in PAUSE_MINUTES]
+            items.append(pystray.Menu.SEPARATOR)
+            items.append(pystray.MenuItem("Beenden", lambda icon, item: send(("session", None)),
+                                          enabled=lambda item: self.session is not None))
+            return items
+
         menu = pystray.Menu(
             pystray.MenuItem("Fenster öffnen", lambda icon, item: send(("tray", "open")), default=True),
             pystray.MenuItem("Status anzeigen", pystray.Menu(status_items)),
+            pystray.MenuItem("Fokus & Pause", pystray.Menu(session_items)),
             pystray.MenuItem("Starten / Stoppen", lambda icon, item: send(("tray", "toggle"))),
             pystray.MenuItem("Nächster Status", lambda icon, item: send(("tray", "next"))),
             pystray.Menu.SEPARATOR,
@@ -2041,6 +2169,7 @@ class App(tk.Tk):
             messagebox.showerror("Fehlt", f"pypresence ist nicht installiert.\nStarte das Programm über {START_SCRIPT}.")
             return
         self.worker = PresenceWorker(self._get_saved, self.messages, self.pinned)
+        self.worker.session = self.session
         self.worker.start()
         self.btn_start.config(text="■  Stoppen", style="Danger.TButton")
         self._set_status("🔄 Verbinde mit Discord …")
@@ -2148,6 +2277,40 @@ class App(tk.Tk):
         else:
             messagebox.showerror("Verknüpfung", f"Die Verknüpfung konnte nicht erstellt werden.\n\n{detail[:400]}")
 
+    # ---------- Fokus-Timer und Pause
+    def start_session(self, kind: str, minutes: int) -> None:
+        self.session = {"kind": kind, "until": time.time() + minutes * 60}
+        until = datetime.fromtimestamp(self.session["until"]).strftime("%H:%M")
+        text = f"🎯 Fokus bis {until}" if kind == "focus" else f"⏸ Unsichtbar bis {until}"
+        if self.worker:
+            self.worker.session = self.session
+            self.worker.refresh_event.set()
+            self._set_status(text + " – Discord übernimmt es gleich")
+        else:
+            self.toggle()           # verbinden; der neue Worker übernimmt self.session
+        self.btn_session.config(text="Fokus aktiv" if kind == "focus" else "Unsichtbar")
+        self._refresh_tray_menu()
+
+    def end_session(self) -> None:
+        if not self.session:
+            self._set_status("Kein Fokus-Timer und keine Pause aktiv")
+            return
+        self.session = None
+        if self.worker:
+            self.worker.session = None
+            self.worker.refresh_event.set()
+        self.btn_session.config(text="Fokus & Pause")
+        self._set_status("Fokus/Pause beendet – normale Anzeige kommt gleich zurück")
+        self._refresh_tray_menu()
+
+    def _notify(self, text: str) -> None:
+        """Benachrichtigung über das Tray-Symbol (Windows: unten rechts)."""
+        if self.tray and self.var_notify.get():
+            try:
+                self.tray.notify(text, "Kaffee & Code")
+            except Exception:
+                pass
+
     def show_now(self, _event=None) -> None:
         """Doppelklick: diesen Status sofort anzeigen (anheften) und ggf. verbinden."""
         here = (self.profile, self.current)
@@ -2191,6 +2354,8 @@ class App(tk.Tk):
                     if cid == self.var_client.get().strip():
                         self.app_name = name or ""
                         self.assets = assets
+                        for box in self.image_boxes:        # Bild-Auswahl füllen
+                            box.config(values=sorted(assets))
                         self.lbl_appname.config(text=f"→ Anzeigename: „{name}“" if name
                                                 else "→ App nicht gefunden (ID prüfen)")
                         self._update_preview()
@@ -2204,6 +2369,19 @@ class App(tk.Tk):
                 elif kind == "tray":
                     {"open": self._show_window, "toggle": self.toggle,
                      "next": self.next_status, "quit": self.quit_app}[data]()
+                elif kind == "session":                 # Fokus/Pause aus dem Tray-Menü
+                    if data:
+                        self.start_session(*data)
+                    else:
+                        self.end_session()
+                elif kind == "session_end":
+                    self.session = None
+                    self.btn_session.config(text="Fokus & Pause")
+                    self._refresh_tray_menu()
+                    self._notify("Fokus-Zeit ist vorbei – Zeit für eine Pause ☕" if data == "focus"
+                                 else "Pause vorbei – deine Aktivität ist wieder sichtbar")
+                elif kind == "notify":
+                    self._notify(data)
                 elif kind == "pin":                     # Auswahl im Tray-Menü
                     self._set_pin(data)
                     if data and not self.worker:
